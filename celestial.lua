@@ -1,0 +1,377 @@
+-- CELESTIAL | Block PvP visual client
+-- Visual/QoL only: no aimbot, triggerbot, attack automation, reach or hitbox changes.
+-- Designed for Roblox executors. Use only where client-side scripts are permitted.
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+if not LocalPlayer then return end
+
+local old = game:GetService("CoreGui"):FindFirstChild("CELESTIAL")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "CELESTIAL"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+local function corner(obj, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = obj
+end
+
+local function stroke(obj, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color or Color3.fromRGB(130, 105, 255)
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or 0
+    s.Parent = obj
+end
+
+local purple = Color3.fromRGB(151, 113, 255)
+local dark = Color3.fromRGB(17, 16, 27)
+local panel = Color3.fromRGB(25, 23, 39)
+local muted = Color3.fromRGB(155, 151, 178)
+local enabled = Color3.fromRGB(157, 121, 255)
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(590, 390)
+main.Position = UDim2.new(0.5, -295, 0.5, -195)
+main.BackgroundColor3 = dark
+main.BorderSizePixel = 0
+main.Parent = gui
+corner(main, 13)
+stroke(main, purple, 1.2, 0.15)
+
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 56)
+top.BackgroundColor3 = Color3.fromRGB(22, 20, 34)
+top.BorderSizePixel = 0
+top.Parent = main
+corner(top, 13)
+
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Position = UDim2.fromOffset(18, 7)
+title.Size = UDim2.fromOffset(250, 25)
+title.Font = Enum.Font.GothamBold
+title.Text = "✦  CELESTIAL"
+title.TextColor3 = Color3.fromRGB(238, 231, 255)
+title.TextSize = 19
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = top
+
+local subtitle = Instance.new("TextLabel")
+subtitle.BackgroundTransparency = 1
+subtitle.Position = UDim2.fromOffset(20, 32)
+subtitle.Size = UDim2.fromOffset(250, 16)
+subtitle.Font = Enum.Font.Gotham
+subtitle.Text = "BLOCK PVP  •  VISUAL CLIENT"
+subtitle.TextColor3 = muted
+subtitle.TextSize = 9
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = top
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(30, 30)
+close.Position = UDim2.new(1, -43, 0, 13)
+close.BackgroundColor3 = Color3.fromRGB(48, 39, 67)
+close.Text = "×"
+close.TextColor3 = Color3.fromRGB(245, 235, 255)
+close.Font = Enum.Font.GothamBold
+close.TextSize = 20
+close.Parent = top
+corner(close, 8)
+close.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+-- Drag window
+do
+    local dragging, dragStart, startPos
+    top.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = main.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+local sidebar = Instance.new("Frame")
+sidebar.Position = UDim2.fromOffset(12, 68)
+sidebar.Size = UDim2.fromOffset(142, 309)
+sidebar.BackgroundColor3 = panel
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
+corner(sidebar, 9)
+
+local content = Instance.new("Frame")
+content.Position = UDim2.fromOffset(166, 68)
+content.Size = UDim2.new(1, -178, 1, -82)
+content.BackgroundColor3 = panel
+content.BorderSizePixel = 0
+content.Parent = main
+corner(content, 9)
+
+local pageTitle = Instance.new("TextLabel")
+pageTitle.BackgroundTransparency = 1
+pageTitle.Position = UDim2.fromOffset(16, 12)
+pageTitle.Size = UDim2.new(1, -32, 0, 24)
+pageTitle.Font = Enum.Font.GothamBold
+pageTitle.Text = "VISUALS"
+pageTitle.TextColor3 = Color3.fromRGB(235, 228, 255)
+pageTitle.TextSize = 15
+pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+pageTitle.Parent = content
+
+local pages = {}
+local currentPage
+local function makePage(name)
+    local page = Instance.new("Frame")
+    page.Name = name
+    page.Position = UDim2.fromOffset(12, 46)
+    page.Size = UDim2.new(1, -24, 1, -58)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.Parent = content
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+    pages[name] = page
+    return page
+end
+
+local function showPage(name)
+    currentPage = name
+    pageTitle.Text = string.upper(name)
+    for pageName, page in pairs(pages) do page.Visible = pageName == name end
+end
+
+local function addTab(name, order)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -16, 0, 36)
+    b.Position = UDim2.fromOffset(8, 8 + (order - 1) * 43)
+    b.BackgroundColor3 = Color3.fromRGB(34, 31, 51)
+    b.Text = "   " .. name
+    b.TextColor3 = muted
+    b.TextSize = 12
+    b.Font = Enum.Font.GothamMedium
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.Parent = sidebar
+    corner(b, 7)
+    b.MouseButton1Click:Connect(function()
+        showPage(name)
+        for _, child in ipairs(sidebar:GetChildren()) do
+            if child:IsA("TextButton") then
+                child.BackgroundColor3 = child == b and Color3.fromRGB(65, 50, 98) or Color3.fromRGB(34, 31, 51)
+                child.TextColor3 = child == b and Color3.fromRGB(242, 235, 255) or muted
+            end
+        end
+    end)
+end
+
+local visualPage = makePage("Visuals")
+local settingsPage = makePage("Settings")
+local aboutPage = makePage("About")
+addTab("Visuals", 1)
+addTab("Settings", 2)
+addTab("About", 3)
+
+local function section(parent, text)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, 0, 0, 20)
+    l.BackgroundTransparency = 1
+    l.Text = string.upper(text)
+    l.TextColor3 = purple
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 10
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = parent
+end
+
+local function toggleRow(parent, label, description, default, callback)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 53)
+    row.BackgroundColor3 = Color3.fromRGB(34, 31, 51)
+    row.BorderSizePixel = 0
+    row.Parent = parent
+    corner(row, 8)
+
+    local name = Instance.new("TextLabel")
+    name.BackgroundTransparency = 1
+    name.Position = UDim2.fromOffset(12, 7)
+    name.Size = UDim2.new(1, -75, 0, 18)
+    name.Font = Enum.Font.GothamSemibold
+    name.Text = label
+    name.TextColor3 = Color3.fromRGB(235, 230, 248)
+    name.TextSize = 12
+    name.TextXAlignment = Enum.TextXAlignment.Left
+    name.Parent = row
+
+    local desc = Instance.new("TextLabel")
+    desc.BackgroundTransparency = 1
+    desc.Position = UDim2.fromOffset(12, 27)
+    desc.Size = UDim2.new(1, -75, 0, 14)
+    desc.Font = Enum.Font.Gotham
+    desc.Text = description
+    desc.TextColor3 = muted
+    desc.TextSize = 9
+    desc.TextXAlignment = Enum.TextXAlignment.Left
+    desc.Parent = row
+
+    local switch = Instance.new("TextButton")
+    switch.Size = UDim2.fromOffset(38, 21)
+    switch.Position = UDim2.new(1, -51, 0.5, -10)
+    switch.Text = ""
+    switch.BorderSizePixel = 0
+    switch.Parent = row
+    corner(switch, 12)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(15, 15)
+    knob.Position = UDim2.fromOffset(3, 3)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = switch
+    corner(knob, 10)
+
+    local state = default == true
+    local function paint()
+        switch.BackgroundColor3 = state and enabled or Color3.fromRGB(76, 72, 91)
+        knob.Position = state and UDim2.fromOffset(20, 3) or UDim2.fromOffset(3, 3)
+    end
+    paint()
+    switch.MouseButton1Click:Connect(function()
+        state = not state
+        paint()
+        if callback then callback(state) end
+    end)
+    return function() return state end
+end
+
+local nametagEnabled = false
+local nameTags = {}
+local function clearTag(player)
+    if nameTags[player] then
+        nameTags[player]:Destroy()
+        nameTags[player] = nil
+    end
+end
+
+local function addTag(player)
+    if player == LocalPlayer or not nametagEnabled then return end
+    clearTag(player)
+    local character = player.Character
+    local head = character and character:FindFirstChild("Head")
+    if not head then return end
+    local bill = Instance.new("BillboardGui")
+    bill.Name = "CelestialNameTag"
+    bill.Adornee = head
+    bill.Size = UDim2.fromOffset(170, 30)
+    bill.StudsOffset = Vector3.new(0, 2.4, 0)
+    bill.AlwaysOnTop = true
+    bill.Parent = gui
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.Text = player.DisplayName
+    label.TextColor3 = Color3.fromRGB(220, 204, 255)
+    label.TextStrokeTransparency = 0.35
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 13
+    label.Parent = bill
+    nameTags[player] = bill
+end
+
+local function refreshTags()
+    for _, player in ipairs(Players:GetPlayers()) do addTag(player) end
+end
+
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function()
+        task.wait(1)
+        addTag(player)
+    end)
+end)
+Players.PlayerRemoving:Connect(clearTag)
+
+section(visualPage, "PLAYER OVERLAYS")
+toggleRow(visualPage, "NameTags", "Display player names above characters", false, function(value)
+    nametagEnabled = value
+    if value then
+        refreshTags()
+    else
+        for player in pairs(nameTags) do clearTag(player) end
+    end
+end)
+
+toggleRow(visualPage, "Watermark", "Show CELESTIAL branding", true, function(value)
+    local mark = gui:FindFirstChild("Watermark")
+    if mark then mark.Visible = value end
+end)
+
+local watermark = Instance.new("TextLabel")
+watermark.Name = "Watermark"
+watermark.AnchorPoint = Vector2.new(1, 1)
+watermark.Position = UDim2.new(1, -16, 1, -16)
+watermark.Size = UDim2.fromOffset(155, 25)
+watermark.BackgroundColor3 = dark
+watermark.BackgroundTransparency = 0.12
+watermark.Text = "✦ CELESTIAL"
+watermark.TextColor3 = Color3.fromRGB(214, 197, 255)
+watermark.Font = Enum.Font.GothamBold
+watermark.TextSize = 11
+watermark.Parent = gui
+corner(watermark, 7)
+stroke(watermark, purple, 1, 0.35)
+
+section(settingsPage, "INTERFACE")
+toggleRow(settingsPage, "Keybind hint", "Right Shift toggles the menu", true, function() end)
+toggleRow(settingsPage, "Compact mode", "Reserved for a future UI option", false, function() end)
+
+section(aboutPage, "ABOUT CELESTIAL")
+local about = Instance.new("TextLabel")
+about.Size = UDim2.new(1, 0, 0, 92)
+about.BackgroundColor3 = Color3.fromRGB(34, 31, 51)
+about.TextColor3 = Color3.fromRGB(215, 208, 233)
+about.Font = Enum.Font.Gotham
+about.TextSize = 11
+about.TextWrapped = true
+about.Text = "CELESTIAL is a lightweight visual interface.\n\nIncluded: draggable PC menu, NameTags and watermark.\nCombat automation and aim assistance are intentionally not included."
+about.Parent = aboutPage
+corner(about, 8)
+
+showPage("Visuals")
+for _, child in ipairs(sidebar:GetChildren()) do
+    if child:IsA("TextButton") and child.Text:find("Visuals") then
+        child.BackgroundColor3 = Color3.fromRGB(65, 50, 98)
+        child.TextColor3 = Color3.fromRGB(242, 235, 255)
+    end
+end
+
+local menuOpen = true
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        menuOpen = not menuOpen
+        main.Visible = menuOpen
+    end
+end)
+
+print("[CELESTIAL] Loaded. RightShift toggles the menu.")
