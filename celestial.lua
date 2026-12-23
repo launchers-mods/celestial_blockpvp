@@ -1,5 +1,5 @@
 -- CELESTIAL | Block PvP visual client
--- Visual/QoL only: no aimbot, triggerbot, attack automation, reach or hitbox changes.
+-- Client UI/QoL and dummy-only training. No player targeting or automated attacks.
 -- Designed for Roblox executors. Use only where client-side scripts are permitted.
 
 local Players = game:GetService("Players")
@@ -213,6 +213,7 @@ local function addTab(name, order)
     end)
 end
 
+local combatPage = makePage("Combat")
 local visualPage = makePage("Visuals")
 local hudPage = makePage("HUD")
 local atmospherePage = makePage("Atmosphere")
@@ -220,14 +221,15 @@ local itemPage = makePage("Item Studio")
 local profilesPage = makePage("Profiles")
 local settingsPage = makePage("Settings")
 local aboutPage = makePage("About")
-addTab("Visuals", 1)
-addTab("HUD", 2)
-addTab("Atmosphere", 3)
-addTab("Item Studio", 4)
-addTab("Profiles", 5)
-addTab("Settings", 6)
-addTab("About", 7)
-sidebar.CanvasSize = UDim2.new(0, 0, 0, 7 * 43 + 8)
+addTab("Combat", 1)
+addTab("Visuals", 2)
+addTab("HUD", 3)
+addTab("Atmosphere", 4)
+addTab("Item Studio", 5)
+addTab("Profiles", 6)
+addTab("Settings", 7)
+addTab("About", 8)
+sidebar.CanvasSize = UDim2.new(0, 0, 0, 8 * 43 + 8)
 
 local function section(parent, text)
     local l = Instance.new("TextLabel")
@@ -301,123 +303,6 @@ local function toggleRow(parent, label, description, default, callback)
     return function() return state end
 end
 
-local nametagEnabled = false
-local nameTags = {}
-local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-local tagGeneration = 0
-
-local function clearTag(player)
-    local tag = nameTags[player]
-    if tag then
-        tag:Destroy()
-        nameTags[player] = nil
-    end
-end
-
-local function addTag(player, generation)
-    if player == LocalPlayer or not nametagEnabled then return end
-    local character = player.Character
-    if not character then return end
-
-    -- Allow slow-loading and respawning characters time to create their body parts.
-    local adornee
-    for _ = 1, 40 do
-        if not nametagEnabled or generation ~= tagGeneration or player.Character ~= character then
-            return
-        end
-        adornee = character:FindFirstChild("Head")
-            or character:FindFirstChild("HumanoidRootPart")
-            or character:FindFirstChild("UpperTorso")
-            or character:FindFirstChild("Torso")
-        if adornee then break end
-        task.wait(0.25)
-    end
-    if not adornee or not adornee:IsA("BasePart") then return end
-    if not nametagEnabled or generation ~= tagGeneration or player.Character ~= character then return end
-
-    clearTag(player)
-
-    local bill = Instance.new("BillboardGui")
-    bill.Name = "CELESTIAL_PlayerNameTag"
-    bill.Adornee = adornee
-    bill.Size = UDim2.fromOffset(220, 42)
-    bill.StudsOffset = Vector3.new(0, 3.1, 0)
-    bill.AlwaysOnTop = true
-    bill.LightInfluence = 0
-    bill.MaxDistance = 0 -- no BillboardGui distance cutoff; Roblox streaming can still limit distant characters
-    bill.Enabled = true
-
-    local label = Instance.new("TextLabel")
-    label.Name = "PlayerName"
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundTransparency = 1
-    label.Text = player.DisplayName .. "\\n@" .. player.Name
-    label.TextColor3 = Color3.fromRGB(235, 222, 255)
-    label.TextStrokeColor3 = Color3.fromRGB(15, 12, 24)
-    label.TextStrokeTransparency = 0
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = 13
-    label.TextWrapped = true
-    label.Parent = bill
-
-    -- Parent to the local PlayerGui so the tag renders on this client only.
-    bill.Parent = playerGui
-    nameTags[player] = bill
-
-    player:GetPropertyChangedSignal("DisplayName"):Connect(function()
-        if nameTags[player] == bill and label.Parent then
-            label.Text = player.DisplayName .. "\\n@" .. player.Name
-        end
-    end)
-end
-
-local function refreshTags()
-    tagGeneration = tagGeneration + 1
-    local generation = tagGeneration
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer then
-            task.spawn(addTag, player, generation)
-        end
-    end
-end
-
-local function watchPlayer(player)
-    if player == LocalPlayer then return end
-    player.CharacterAdded:Connect(function()
-        clearTag(player)
-        if nametagEnabled then
-            local generation = tagGeneration
-            task.spawn(function()
-                task.wait(0.2)
-                addTag(player, generation)
-            end)
-        end
-    end)
-    player.CharacterRemoving:Connect(function()
-        clearTag(player)
-    end)
-    if nametagEnabled and player.Character then
-        task.spawn(addTag, player, tagGeneration)
-    end
-end
-
-for _, player in ipairs(Players:GetPlayers()) do
-    watchPlayer(player)
-end
-Players.PlayerAdded:Connect(watchPlayer)
-Players.PlayerRemoving:Connect(clearTag)
-
-section(visualPage, "PLAYER OVERLAYS")
-toggleRow(visualPage, "NameTags", "Display player names above characters", false, function(value)
-    nametagEnabled = value
-    tagGeneration = tagGeneration + 1
-    if value then
-        refreshTags()
-    else
-        for player in pairs(nameTags) do clearTag(player) end
-    end
-end)
-
 -- Training tools work only with NPC models explicitly tagged by the game developer.
 -- Add the CollectionService tag "CelestialTrainingTarget" to your own training dummies.
 local aimTrainerEnabled = false
@@ -426,7 +311,7 @@ local currentTrainingTarget = nil
 local targetEnteredAt = nil
 local manualConfirmations = 0
 
-local trainingDot = Instance.new("Frame")
+local trainingFov = Instance.new("Frame")\ntrainingFov.Name = "TrainingFOV"\ntrainingFov.Size = UDim2.fromOffset(280, 280)\ntrainingFov.AnchorPoint = Vector2.new(0.5, 0.5)\ntrainingFov.Position = UDim2.fromScale(0.5, 0.5)\ntrainingFov.BackgroundTransparency = 1\ntrainingFov.Visible = false\ntrainingFov.ZIndex = 19\ntrainingFov.Parent = gui\nlocal fovCorner = Instance.new("UICorner")\nfovCorner.CornerRadius = UDim.new(1, 0)\nfovCorner.Parent = trainingFov\nlocal fovStroke = Instance.new("UIStroke")\nfovStroke.Color = purple\nfovStroke.Thickness = 1\nfovStroke.Transparency = 0.25\nfovStroke.Parent = trainingFov\n\nlocal trainingDot = Instance.new("Frame")
 trainingDot.Name = "TrainingTargetDot"
 trainingDot.Size = UDim2.fromOffset(14, 14)
 trainingDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -469,7 +354,7 @@ local function findTrainingTarget()
     local camera = workspace.CurrentCamera
     if not camera then return nil end
     local center = camera.ViewportSize / 2
-    local bestModel, bestPart, bestDistance = nil, nil, 110
+    local bestModel, bestPart, bestDistance = nil, nil, 140
     for _, tagged in ipairs(CollectionService:GetTagged("CelestialTrainingTarget")) do
         local model, part = getTrainingPart(tagged)
         if model and part and part:IsDescendantOf(workspace) then
@@ -490,12 +375,12 @@ local function setTrainingStatus(text, visible)
     trainingStatus.Visible = visible
 end
 
-toggleRow(visualPage, "Aim Trainer", "Target marker for tagged practice dummies only", false, function(value)
+toggleRow(combatPage, "Aim Trainer", "Target marker for tagged practice dummies only", false, function(value)
     aimTrainerEnabled = value
-    if not value then trainingDot.Visible = false end
+    if not value then trainingDot.Visible = false end\n    trainingFov.Visible = value
 end)
 
-toggleRow(visualPage, "Trigger Trainer", "Manual click timing on tagged practice dummies", false, function(value)
+toggleRow(combatPage, "Trigger Trainer", "Manual click timing on tagged practice dummies", false, function(value)
     triggerTrainerEnabled = value
     if not value then
         targetEnteredAt = nil
@@ -527,7 +412,7 @@ RunService.RenderStepped:Connect(function()
     if model and part then
         local camera = workspace.CurrentCamera
         local point, visible = camera:WorldToViewportPoint(part.Position)
-        trainingDot.Visible = aimTrainerEnabled and visible and point.Z > 0
+        trainingDot.Visible = aimTrainerEnabled and visible and point.Z > 0\n        trainingFov.Visible = aimTrainerEnabled\n        trainingFov.Position = UDim2.fromOffset(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
         if trainingDot.Visible then
             trainingDot.Position = UDim2.fromOffset(point.X, point.Y)
         end
@@ -787,13 +672,13 @@ about.TextColor3 = Color3.fromRGB(215, 208, 233)
 about.Font = Enum.Font.Gotham
 about.TextSize = 11
 about.TextWrapped = true
-about.Text = "CELESTIAL is a lightweight visual interface.\n\nIncluded: draggable PC menu, NameTags and watermark.\nCombat automation and aim assistance are intentionally not included."
+about.Text = "CELESTIAL is a lightweight client interface.\n\nIncluded: Combat training for developer-tagged NPC dummies, HUD, visuals and local atmosphere tools.\nNo player targeting, automatic attacks or PvP combat automation."
 about.Parent = aboutPage
 corner(about, 8)
 
-showPage("Visuals")
+showPage("Combat")
 for _, child in ipairs(sidebar:GetChildren()) do
-    if child:IsA("TextButton") and child.Text:find("Visuals") then
+    if child:IsA("TextButton") and child.Text:find("Combat") then
         child.BackgroundColor3 = Color3.fromRGB(65, 50, 98)
         child.TextColor3 = Color3.fromRGB(242, 235, 255)
     end
