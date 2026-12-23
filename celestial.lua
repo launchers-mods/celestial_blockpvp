@@ -562,6 +562,8 @@ watermark.Parent = gui
 corner(watermark, 7)
 stroke(watermark, purple, 1, 0.35)
 
+local compact = false
+
 -- HUD: local-only overlay tools.
 section(hudPage, "SCREEN OVERLAYS")
 local crosshair = Instance.new("TextLabel")
@@ -769,7 +771,7 @@ corner(hint, 6)
 toggleRow(settingsPage, "Keybind hint", "Show the Right Shift shortcut", true, function(value)
     hint.Visible = value
 end)
-local compact = false
+
 toggleRow(settingsPage, "Compact mode", "Use a smaller menu layout", false, function(value)
     compact = value
     main.Size = value and UDim2.fromOffset(500, 340) or UDim2.fromOffset(590, 390)
