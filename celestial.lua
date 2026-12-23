@@ -131,11 +131,13 @@ do
     end)
 end
 
-local sidebar = Instance.new("Frame")
+local sidebar = Instance.new("ScrollingFrame")
 sidebar.Position = UDim2.fromOffset(12, 68)
 sidebar.Size = UDim2.fromOffset(142, 309)
 sidebar.BackgroundColor3 = panel
 sidebar.BorderSizePixel = 0
+sidebar.ScrollBarThickness = 3
+sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
 sidebar.Parent = main
 corner(sidebar, 9)
 
@@ -161,17 +163,23 @@ pageTitle.Parent = content
 local pages = {}
 local currentPage
 local function makePage(name)
-    local page = Instance.new("Frame")
+    local page = Instance.new("ScrollingFrame")
     page.Name = name
     page.Position = UDim2.fromOffset(12, 46)
     page.Size = UDim2.new(1, -24, 1, -58)
     page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
     page.Visible = false
     page.Parent = content
     local layout = Instance.new("UIListLayout")
     layout.Padding = UDim.new(0, 8)
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = page
+    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        page.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 8)
+    end)
     pages[name] = page
     return page
 end
@@ -206,11 +214,20 @@ local function addTab(name, order)
 end
 
 local visualPage = makePage("Visuals")
+local hudPage = makePage("HUD")
+local atmospherePage = makePage("Atmosphere")
+local itemPage = makePage("Item Studio")
+local profilesPage = makePage("Profiles")
 local settingsPage = makePage("Settings")
 local aboutPage = makePage("About")
 addTab("Visuals", 1)
-addTab("Settings", 2)
-addTab("About", 3)
+addTab("HUD", 2)
+addTab("Atmosphere", 3)
+addTab("Item Studio", 4)
+addTab("Profiles", 5)
+addTab("Settings", 6)
+addTab("About", 7)
+sidebar.CanvasSize = UDim2.new(0, 0, 0, 7 * 43 + 8)
 
 local function section(parent, text)
     local l = Instance.new("TextLabel")
@@ -544,6 +561,195 @@ watermark.TextSize = 11
 watermark.Parent = gui
 corner(watermark, 7)
 stroke(watermark, purple, 1, 0.35)
+
+-- HUD: local-only overlay tools.
+section(hudPage, "SCREEN OVERLAYS")
+local crosshair = Instance.new("TextLabel")
+crosshair.Name = "CelestialCrosshair"
+crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
+crosshair.Position = UDim2.fromScale(0.5, 0.5)
+crosshair.Size = UDim2.fromOffset(28, 28)
+crosshair.BackgroundTransparency = 1
+crosshair.Text = "+"
+crosshair.TextColor3 = Color3.fromRGB(255, 255, 255)
+crosshair.TextStrokeTransparency = 0
+crosshair.Font = Enum.Font.GothamBold
+crosshair.TextSize = 26
+crosshair.Visible = false
+crosshair.Parent = gui
+toggleRow(hudPage, "Crosshair", "Show a simple screen-center marker", false, function(v)
+    crosshair.Visible = v
+end)
+
+local coords = Instance.new("TextLabel")
+coords.Name = "Coordinates"
+coords.AnchorPoint = Vector2.new(0, 0)
+coords.Position = UDim2.fromOffset(12, 12)
+coords.Size = UDim2.fromOffset(220, 22)
+coords.BackgroundColor3 = dark
+coords.BackgroundTransparency = 0.12
+coords.TextColor3 = Color3.fromRGB(235, 222, 255)
+coords.Font = Enum.Font.GothamMedium
+coords.TextSize = 11
+coords.TextXAlignment = Enum.TextXAlignment.Left
+coords.Visible = false
+coords.Parent = gui
+corner(coords, 6)
+toggleRow(hudPage, "Coordinates", "Show your current world position", false, function(v)
+    coords.Visible = v
+end)
+local coordinateConnection = RunService.RenderStepped:Connect(function()
+    if coords.Visible and LocalPlayer.Character then
+        local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            local p = root.Position
+            coords.Text = string.format("  X %.0f   Y %.0f   Z %.0f", p.X, p.Y, p.Z)
+        end
+    end
+end)
+gui.Destroying:Connect(function() coordinateConnection:Disconnect() end)
+
+-- Atmosphere controls affect only local Lighting visuals and restore on unload.
+section(atmospherePage, "LIGHTING")
+local Lighting = game:GetService("Lighting")
+local originalLighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+}
+local colorCorrection
+local bloom
+local function restoreLighting()
+    for key, value in pairs(originalLighting) do
+        pcall(function() Lighting[key] = value end)
+    end
+    if colorCorrection then colorCorrection:Destroy(); colorCorrection = nil end
+    if bloom then bloom:Destroy(); bloom = nil end
+end
+toggleRow(atmospherePage, "Fullbright", "Increase local brightness and disable shadows", false, function(v)
+    if v then
+        Lighting.Brightness = 3
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 100000
+    else
+        Lighting.Brightness = originalLighting.Brightness
+        Lighting.GlobalShadows = originalLighting.GlobalShadows
+        Lighting.FogEnd = originalLighting.FogEnd
+    end
+end)
+toggleRow(atmospherePage, "Color grading", "Add a subtle local color correction", false, function(v)
+    if v then
+        colorCorrection = Instance.new("ColorCorrectionEffect")
+        colorCorrection.Name = "CELESTIAL_ColorGrade"
+        colorCorrection.Saturation = 0.12
+        colorCorrection.Contrast = 0.06
+        colorCorrection.Parent = Lighting
+    elseif colorCorrection then
+        colorCorrection:Destroy()
+        colorCorrection = nil
+    end
+end)
+toggleRow(atmospherePage, "Bloom", "Add a subtle local glow effect", false, function(v)
+    if v then
+        bloom = Instance.new("BloomEffect")
+        bloom.Name = "CELESTIAL_Bloom"
+        bloom.Intensity = 0.25
+        bloom.Size = 24
+        bloom.Threshold = 1.2
+        bloom.Parent = Lighting
+    elseif bloom then
+        bloom:Destroy()
+        bloom = nil
+    end
+end)
+gui.Destroying:Connect(restoreLighting)
+
+-- Item Studio is a local preview/customization panel; it does not alter server items.
+section(itemPage, "LOCAL PREVIEW")
+local preview = Instance.new("TextLabel")
+preview.Size = UDim2.new(1, 0, 0, 68)
+preview.BackgroundColor3 = Color3.fromRGB(34, 31, 51)
+preview.Text = "✦  CELESTIAL ITEM STUDIO\nLocal visual theme preview"
+preview.TextColor3 = Color3.fromRGB(235, 222, 255)
+preview.Font = Enum.Font.GothamBold
+preview.TextSize = 13
+preview.Parent = itemPage
+corner(preview, 8)
+local previewColors = {
+    {"Violet", Color3.fromRGB(151, 113, 255)},
+    {"Ice", Color3.fromRGB(105, 205, 255)},
+    {"Mint", Color3.fromRGB(105, 225, 175)},
+    {"Rose", Color3.fromRGB(255, 125, 175)},
+}
+local colorIndex = 1
+local colorButton = Instance.new("TextButton")
+colorButton.Size = UDim2.new(1, 0, 0, 38)
+colorButton.BackgroundColor3 = Color3.fromRGB(34, 31, 51)
+colorButton.TextColor3 = Color3.fromRGB(245, 240, 255)
+colorButton.Font = Enum.Font.GothamSemibold
+colorButton.TextSize = 11
+colorButton.Parent = itemPage
+corner(colorButton, 8)
+local function applyPreviewColor()
+    local item = previewColors[colorIndex]
+    colorButton.Text = "ACCENT COLOR: " .. string.upper(item[1]) .. "  •  CLICK TO CYCLE"
+    colorButton.BackgroundColor3 = item[2]
+    preview.TextColor3 = item[2]
+    title.TextColor3 = item[2]
+    watermark.TextColor3 = item[2]
+end
+colorButton.MouseButton1Click:Connect(function()
+    colorIndex = colorIndex % #previewColors + 1
+    applyPreviewColor()
+end)
+applyPreviewColor()
+
+-- Session profiles store supported visual options for this run.
+section(profilesPage, "CONFIGURATION SLOTS")
+local savedProfile = nil
+local profileStatus = Instance.new("TextLabel")
+profileStatus.Size = UDim2.new(1, 0, 0, 34)
+profileStatus.BackgroundTransparency = 1
+profileStatus.Text = "No profile saved in this session."
+profileStatus.TextColor3 = muted
+profileStatus.Font = Enum.Font.Gotham
+profileStatus.TextSize = 10
+profileStatus.TextWrapped = true
+profileStatus.Parent = profilesPage
+local saveProfileButton = Instance.new("TextButton")
+saveProfileButton.Size = UDim2.new(1, 0, 0, 38)
+saveProfileButton.BackgroundColor3 = Color3.fromRGB(65, 50, 98)
+saveProfileButton.Text = "SAVE CURRENT VISUAL PROFILE"
+saveProfileButton.TextColor3 = Color3.new(1,1,1)
+saveProfileButton.Font = Enum.Font.GothamBold
+saveProfileButton.TextSize = 11
+saveProfileButton.Parent = profilesPage
+corner(saveProfileButton, 8)
+local loadProfileButton = Instance.new("TextButton")
+loadProfileButton.Size = UDim2.new(1, 0, 0, 38)
+loadProfileButton.BackgroundColor3 = Color3.fromRGB(34, 31, 51)
+loadProfileButton.Text = "LOAD SAVED PROFILE"
+loadProfileButton.TextColor3 = Color3.new(1,1,1)
+loadProfileButton.Font = Enum.Font.GothamBold
+loadProfileButton.TextSize = 11
+loadProfileButton.Parent = profilesPage
+corner(loadProfileButton, 8)
+saveProfileButton.MouseButton1Click:Connect(function()
+    savedProfile = {accent = previewColors[colorIndex][1], compact = compact}
+    profileStatus.Text = "Saved for this script session: " .. savedProfile.accent
+end)
+loadProfileButton.MouseButton1Click:Connect(function()
+    if not savedProfile then
+        profileStatus.Text = "Save a profile first."
+        return
+    end
+    for i, item in ipairs(previewColors) do
+        if item[1] == savedProfile.accent then colorIndex = i; break end
+    end
+    applyPreviewColor()
+    profileStatus.Text = "Loaded: " .. savedProfile.accent
+end)
 
 section(settingsPage, "INTERFACE")
 local hint = Instance.new("TextLabel")
