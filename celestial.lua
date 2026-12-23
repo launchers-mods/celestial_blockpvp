@@ -303,127 +303,171 @@ local function toggleRow(parent, label, description, default, callback)
     return function() return state end
 end
 
--- Training tools work only with NPC models explicitly tagged by the game developer.
--- Add the CollectionService tag "CelestialTrainingTarget" to your own training dummies.
-local aimTrainerEnabled = false
-local triggerTrainerEnabled = false
-local currentTrainingTarget = nil
-local targetEnteredAt = nil
-local manualConfirmations = 0
+-- Combat assistance for the developer's own Roblox experience.
+-- Targets live player characters; tune server-side weapon validation separately.
+local aimEnabled = false
+local triggerEnabled = false
+local currentTarget = nil
+local targetSince = 0
+local lastTrigger = 0
+local triggerDelay = 0.18
+local triggerCooldown = 0.30
+local aimSmoothing = 0.18
+local fovRadius = 140
+local triggerCount = 0
 
-local trainingFov = Instance.new("Frame")\ntrainingFov.Name = "TrainingFOV"\ntrainingFov.Size = UDim2.fromOffset(280, 280)\ntrainingFov.AnchorPoint = Vector2.new(0.5, 0.5)\ntrainingFov.Position = UDim2.fromScale(0.5, 0.5)\ntrainingFov.BackgroundTransparency = 1\ntrainingFov.Visible = false\ntrainingFov.ZIndex = 19\ntrainingFov.Parent = gui\nlocal fovCorner = Instance.new("UICorner")\nfovCorner.CornerRadius = UDim.new(1, 0)\nfovCorner.Parent = trainingFov\nlocal fovStroke = Instance.new("UIStroke")\nfovStroke.Color = purple\nfovStroke.Thickness = 1\nfovStroke.Transparency = 0.25\nfovStroke.Parent = trainingFov\n\nlocal trainingDot = Instance.new("Frame")
-trainingDot.Name = "TrainingTargetDot"
-trainingDot.Size = UDim2.fromOffset(14, 14)
-trainingDot.AnchorPoint = Vector2.new(0.5, 0.5)
-trainingDot.BackgroundColor3 = Color3.fromRGB(255, 215, 110)
-trainingDot.BorderSizePixel = 0
-trainingDot.Visible = false
-trainingDot.ZIndex = 20
-trainingDot.Parent = gui
-corner(trainingDot, 10)
-stroke(trainingDot, Color3.fromRGB(255, 255, 255), 1, 0)
+local trainingFov = Instance.new("Frame")
+trainingFov.Name = "CombatFOV"
+trainingFov.Size = UDim2.fromOffset(fovRadius * 2, fovRadius * 2)
+trainingFov.AnchorPoint = Vector2.new(0.5, 0.5)
+trainingFov.Position = UDim2.fromScale(0.5, 0.5)
+trainingFov.BackgroundTransparency = 1
+trainingFov.Visible = false
+trainingFov.ZIndex = 19
+trainingFov.Parent = gui
+local fovCorner = Instance.new("UICorner")
+fovCorner.CornerRadius = UDim.new(1, 0)
+fovCorner.Parent = trainingFov
+local fovStroke = Instance.new("UIStroke")
+fovStroke.Color = purple
+fovStroke.Thickness = 1
+fovStroke.Transparency = 0.25
+fovStroke.Parent = trainingFov
 
-local trainingStatus = Instance.new("TextLabel")
-trainingStatus.Name = "TrainingStatus"
-trainingStatus.AnchorPoint = Vector2.new(0.5, 0)
-trainingStatus.Position = UDim2.new(0.5, 0, 0, 26)
-trainingStatus.Size = UDim2.fromOffset(300, 24)
-trainingStatus.BackgroundColor3 = dark
-trainingStatus.BackgroundTransparency = 0.12
-trainingStatus.TextColor3 = Color3.fromRGB(242, 235, 255)
-trainingStatus.Font = Enum.Font.GothamSemibold
-trainingStatus.TextSize = 11
-trainingStatus.Visible = false
-trainingStatus.ZIndex = 20
-trainingStatus.Parent = gui
-corner(trainingStatus, 7)
-stroke(trainingStatus, purple, 1, 0.3)
+local targetDot = Instance.new("Frame")
+targetDot.Name = "CombatTargetDot"
+targetDot.Size = UDim2.fromOffset(14, 14)
+targetDot.AnchorPoint = Vector2.new(0.5, 0.5)
+targetDot.BackgroundColor3 = Color3.fromRGB(255, 215, 110)
+targetDot.BorderSizePixel = 0
+targetDot.Visible = false
+targetDot.ZIndex = 20
+targetDot.Parent = gui
+corner(targetDot, 10)
+stroke(targetDot, Color3.fromRGB(255, 255, 255), 1, 0)
 
-local function getTrainingPart(instance)
-    local model = instance:IsA("Model") and instance or instance:FindFirstAncestorOfClass("Model")
-    if not model or Players:GetPlayerFromCharacter(model) then return nil end
-    local part = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
-    if not part then
-        part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
-    end
-    if not part then return nil end
-    return model, part
+local combatStatus = Instance.new("TextLabel")
+combatStatus.Name = "CombatStatus"
+combatStatus.AnchorPoint = Vector2.new(0.5, 0)
+combatStatus.Position = UDim2.new(0.5, 0, 0, 26)
+combatStatus.Size = UDim2.fromOffset(320, 24)
+combatStatus.BackgroundColor3 = dark
+combatStatus.BackgroundTransparency = 0.12
+combatStatus.TextColor3 = Color3.fromRGB(242, 235, 255)
+combatStatus.Font = Enum.Font.GothamSemibold
+combatStatus.TextSize = 11
+combatStatus.Visible = false
+combatStatus.ZIndex = 20
+combatStatus.Parent = gui
+corner(combatStatus, 7)
+stroke(combatStatus, purple, 1, 0.3)
+
+local function getPlayerTargetPart(player)
+    if player == LocalPlayer then return nil end
+    local character = player.Character
+    if not character then return nil end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or humanoid.Health <= 0 then return nil end
+    return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
 end
 
-local function findTrainingTarget()
+local function findPlayerTarget()
     local camera = workspace.CurrentCamera
     if not camera then return nil end
     local center = camera.ViewportSize / 2
-    local bestModel, bestPart, bestDistance = nil, nil, 140
-    for _, tagged in ipairs(CollectionService:GetTagged("CelestialTrainingTarget")) do
-        local model, part = getTrainingPart(tagged)
-        if model and part and part:IsDescendantOf(workspace) then
-            local screenPoint, onScreen = camera:WorldToViewportPoint(part.Position)
-            if onScreen and screenPoint.Z > 0 then
-                local distance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+    local bestPlayer, bestPart, bestDistance = nil, nil, fovRadius
+    for _, player in ipairs(Players:GetPlayers()) do
+        local part = getPlayerTargetPart(player)
+        if part and part:IsDescendantOf(workspace) then
+            local point, onScreen = camera:WorldToViewportPoint(part.Position)
+            if onScreen and point.Z > 0 then
+                local distance = (Vector2.new(point.X, point.Y) - center).Magnitude
                 if distance < bestDistance then
-                    bestModel, bestPart, bestDistance = model, part, distance
+                    bestPlayer, bestPart, bestDistance = player, part, distance
                 end
             end
         end
     end
-    return bestModel, bestPart, bestDistance
+    return bestPlayer, bestPart, bestDistance
 end
 
-local function setTrainingStatus(text, visible)
-    trainingStatus.Text = text
-    trainingStatus.Visible = visible
+local function setCombatStatus(message, visible)
+    combatStatus.Text = message
+    combatStatus.Visible = visible
 end
 
-toggleRow(combatPage, "Aim Trainer", "Target marker for tagged practice dummies only", false, function(value)
-    aimTrainerEnabled = value
-    if not value then trainingDot.Visible = false end\n    trainingFov.Visible = value
+toggleRow(combatPage, "Aim Assist", "Smooth camera aim toward the closest player in FOV", false, function(value)
+    aimEnabled = value
+    trainingFov.Visible = value or triggerEnabled
+    if not value then targetDot.Visible = false end
 end)
 
-toggleRow(combatPage, "Trigger Trainer", "Manual click timing on tagged practice dummies", false, function(value)
-    triggerTrainerEnabled = value
+toggleRow(combatPage, "Trigger", "Activate equipped Tool after target stays in FOV", false, function(value)
+    triggerEnabled = value
+    trainingFov.Visible = aimEnabled or value
     if not value then
-        targetEnteredAt = nil
-        setTrainingStatus("", false)
-    end
-end)
-
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed or not triggerTrainerEnabled then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 and currentTrainingTarget then
-        manualConfirmations = manualConfirmations + 1
-        local elapsed = targetEnteredAt and (os.clock() - targetEnteredAt) or 0
-        setTrainingStatus(string.format("MANUAL CONFIRMS: %d  •  REACTION: %.0f ms", manualConfirmations, elapsed * 1000), true)
+        targetSince = 0
+        setCombatStatus("", false)
     end
 end)
 
 RunService.RenderStepped:Connect(function()
-    if not aimTrainerEnabled and not triggerTrainerEnabled then
-        currentTrainingTarget = nil
-        trainingDot.Visible = false
-        if not triggerTrainerEnabled then setTrainingStatus("", false) end
+    if not aimEnabled and not triggerEnabled then
+        currentTarget = nil
+        targetDot.Visible = false
+        trainingFov.Visible = false
+        setCombatStatus("", false)
         return
     end
 
-    local model, part, distance = findTrainingTarget()
-    local changed = model ~= currentTrainingTarget
-    currentTrainingTarget = model
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+    trainingFov.Size = UDim2.fromOffset(fovRadius * 2, fovRadius * 2)
+    trainingFov.Position = UDim2.fromOffset(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+    trainingFov.Visible = true
 
-    if model and part then
-        local camera = workspace.CurrentCamera
+    local player, part = findPlayerTarget()
+    local changed = player ~= currentTarget
+    if changed then
+        currentTarget = player
+        targetSince = player and os.clock() or 0
+    end
+
+    if player and part then
         local point, visible = camera:WorldToViewportPoint(part.Position)
-        trainingDot.Visible = aimTrainerEnabled and visible and point.Z > 0\n        trainingFov.Visible = aimTrainerEnabled\n        trainingFov.Position = UDim2.fromOffset(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
-        if trainingDot.Visible then
-            trainingDot.Position = UDim2.fromOffset(point.X, point.Y)
+        targetDot.Visible = visible and point.Z > 0
+        if targetDot.Visible then
+            targetDot.Position = UDim2.fromOffset(point.X, point.Y)
         end
-        if triggerTrainerEnabled then
-            if changed then targetEnteredAt = os.clock() end
-            setTrainingStatus("TARGET: " .. model.Name .. "  •  CLICK MANUALLY", true)
+
+        if aimEnabled then
+            local desired = CFrame.lookAt(camera.CFrame.Position, part.Position)
+            camera.CFrame = camera.CFrame:Lerp(desired, aimSmoothing)
+        end
+
+        if triggerEnabled then
+            local character = LocalPlayer.Character
+            local tool = character and character:FindFirstChildOfClass("Tool")
+            local ready = os.clock() - targetSince >= triggerDelay
+            if ready and tool and os.clock() - lastTrigger >= triggerCooldown then
+                lastTrigger = os.clock()
+                triggerCount = triggerCount + 1
+                pcall(function() tool:Activate() end)
+                setCombatStatus(string.format("TARGET: %s  •  ACTIVATIONS: %d", player.DisplayName, triggerCount), true)
+            else
+                setCombatStatus("TARGET: " .. player.DisplayName .. "  •  " .. (tool and "ACQUIRING" or "EQUIP A TOOL"), true)
+            end
+        elseif aimEnabled then
+            setCombatStatus("AIM: " .. player.DisplayName, true)
         end
     else
-        trainingDot.Visible = false
-        targetEnteredAt = nil
-        if triggerTrainerEnabled then setTrainingStatus("AIM AT A TAGGED PRACTICE DUMMY", true) end
+        targetDot.Visible = false
+        targetSince = 0
+        if triggerEnabled then
+            setCombatStatus("NO PLAYER IN FOV", true)
+        elseif aimEnabled then
+            setCombatStatus("SEARCHING FOR PLAYER", true)
+        end
     end
 end)
 
@@ -672,7 +716,7 @@ about.TextColor3 = Color3.fromRGB(215, 208, 233)
 about.Font = Enum.Font.Gotham
 about.TextSize = 11
 about.TextWrapped = true
-about.Text = "CELESTIAL is a lightweight client interface.\n\nIncluded: Combat training for developer-tagged NPC dummies, HUD, visuals and local atmosphere tools.\nNo player targeting, automatic attacks or PvP combat automation."
+about.Text = "CELESTIAL is a client interface for your Roblox experience.\n\nIncluded: player Aim Assist and Trigger, HUD, visuals and local atmosphere tools.\nCombat tools target live player characters in the experience."
 about.Parent = aboutPage
 corner(about, 8)
 
