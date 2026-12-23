@@ -9,6 +9,18 @@ local LocalPlayer = Players.LocalPlayer
 
 if not LocalPlayer then return end
 
+local previousMouseIcon = UserInputService.MouseIconEnabled
+local previousMouseBehavior = UserInputService.MouseBehavior
+local function setMenuInput(open)
+    if open then
+        UserInputService.MouseIconEnabled = true
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+    else
+        UserInputService.MouseIconEnabled = previousMouseIcon
+        UserInputService.MouseBehavior = previousMouseBehavior
+    end
+end
+
 local old = game:GetService("CoreGui"):FindFirstChild("CELESTIAL")
 if old then old:Destroy() end
 
@@ -88,7 +100,13 @@ close.Font = Enum.Font.GothamBold
 close.TextSize = 20
 close.Parent = top
 corner(close, 8)
-close.MouseButton1Click:Connect(function() gui:Destroy() end)
+close.MouseButton1Click:Connect(function()
+    setMenuInput(false)
+    gui:Destroy()
+end)
+gui.Destroying:Connect(function()
+    setMenuInput(false)
+end)
 
 -- Drag window
 do
@@ -342,8 +360,29 @@ corner(watermark, 7)
 stroke(watermark, purple, 1, 0.35)
 
 section(settingsPage, "INTERFACE")
-toggleRow(settingsPage, "Keybind hint", "Right Shift toggles the menu", true, function() end)
-toggleRow(settingsPage, "Compact mode", "Reserved for a future UI option", false, function() end)
+local hint = Instance.new("TextLabel")
+hint.Name = "KeybindHint"
+hint.AnchorPoint = Vector2.new(1, 1)
+hint.Position = UDim2.new(1, -16, 1, -47)
+hint.Size = UDim2.fromOffset(155, 22)
+hint.BackgroundColor3 = dark
+hint.BackgroundTransparency = 0.12
+hint.Text = "RIGHT SHIFT  •  MENU"
+hint.TextColor3 = muted
+hint.Font = Enum.Font.GothamMedium
+hint.TextSize = 9
+hint.Parent = gui
+corner(hint, 6)
+
+toggleRow(settingsPage, "Keybind hint", "Show the Right Shift shortcut", true, function(value)
+    hint.Visible = value
+end)
+local compact = false
+toggleRow(settingsPage, "Compact mode", "Use a smaller menu layout", false, function(value)
+    compact = value
+    main.Size = value and UDim2.fromOffset(500, 340) or UDim2.fromOffset(590, 390)
+    main.Position = UDim2.new(0.5, -(value and 250 or 295), 0.5, -(value and 170 or 195))
+end)
 
 section(aboutPage, "ABOUT CELESTIAL")
 local about = Instance.new("TextLabel")
@@ -366,11 +405,13 @@ for _, child in ipairs(sidebar:GetChildren()) do
 end
 
 local menuOpen = true
+setMenuInput(true)
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
         menuOpen = not menuOpen
         main.Visible = menuOpen
+        setMenuInput(menuOpen)
     end
 end)
 
