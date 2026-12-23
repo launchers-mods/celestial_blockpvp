@@ -285,54 +285,90 @@ end
 
 local nametagEnabled = false
 local nameTags = {}
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+
 local function clearTag(player)
-    if nameTags[player] then
-        nameTags[player]:Destroy()
+    local tag = nameTags[player]
+    if tag then
+        tag:Destroy()
         nameTags[player] = nil
     end
 end
 
 local function addTag(player)
     if player == LocalPlayer or not nametagEnabled then return end
-    clearTag(player)
+
     local character = player.Character
-    local head = character and character:FindFirstChild("Head")
+    if not character then return end
+
+    -- Character parts may appear a little after CharacterAdded (especially after respawn).
+    local head = character:FindFirstChild("Head") or character:WaitForChild("Head", 8)
+    if not nametagEnabled or player.Character ~= character then return end
+    if not head then
+        head = character:FindFirstChild("HumanoidRootPart")
+    end
     if not head then return end
+
+    clearTag(player)
+
     local bill = Instance.new("BillboardGui")
     bill.Name = "CelestialNameTag"
     bill.Adornee = head
-    bill.Size = UDim2.fromOffset(170, 30)
-    bill.StudsOffset = Vector3.new(0, 2.4, 0)
+    bill.Size = UDim2.fromOffset(190, 34)
+    bill.StudsOffset = Vector3.new(0, 2.8, 0)
     bill.AlwaysOnTop = true
-    bill.Parent = gui
+    bill.LightInfluence = 0
+    bill.MaxDistance = 1000
+    bill.Enabled = true
+    -- BillboardGuis should live under PlayerGui, not inside the ScreenGui.
+    bill.Parent = playerGui
+
     local label = Instance.new("TextLabel")
+    label.Name = "PlayerName"
     label.Size = UDim2.fromScale(1, 1)
     label.BackgroundTransparency = 1
-    label.Text = player.DisplayName
+    label.Text = player.DisplayName .. "  @" .. player.Name
     label.TextColor3 = Color3.fromRGB(220, 204, 255)
-    label.TextStrokeTransparency = 0.35
+    label.TextStrokeColor3 = Color3.fromRGB(20, 15, 32)
+    label.TextStrokeTransparency = 0.15
     label.Font = Enum.Font.GothamBold
     label.TextSize = 13
+    label.TextScaled = false
     label.Parent = bill
+
     nameTags[player] = bill
 end
 
 local function refreshTags()
-    for _, player in ipairs(Players:GetPlayers()) do addTag(player) end
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            task.spawn(addTag, player)
+        end
+    end
 end
 
 local function watchPlayer(player)
     if player == LocalPlayer then return end
     player.CharacterAdded:Connect(function()
-        task.wait(1)
-        if nametagEnabled then addTag(player) end
+        clearTag(player)
+        if nametagEnabled then
+            task.spawn(function()
+                task.wait(0.25)
+                addTag(player)
+            end)
+        end
+    end)
+    player.CharacterRemoving:Connect(function()
+        clearTag(player)
     end)
     if nametagEnabled and player.Character then
-        task.defer(function() addTag(player) end)
+        task.spawn(addTag, player)
     end
 end
 
-for _, player in ipairs(Players:GetPlayers()) do watchPlayer(player) end
+for _, player in ipairs(Players:GetPlayers()) do
+    watchPlayer(player)
+end
 Players.PlayerAdded:Connect(watchPlayer)
 Players.PlayerRemoving:Connect(clearTag)
 
