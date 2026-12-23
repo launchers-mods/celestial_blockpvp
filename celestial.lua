@@ -287,6 +287,7 @@ end
 local nametagEnabled = false
 local nameTags = {}
 local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+local tagGeneration = 0
 
 local function clearTag(player)
     local tag = nameTags[player]
@@ -296,54 +297,69 @@ local function clearTag(player)
     end
 end
 
-local function addTag(player)
+local function addTag(player, generation)
     if player == LocalPlayer or not nametagEnabled then return end
-
     local character = player.Character
     if not character then return end
 
-    -- Character parts may appear a little after CharacterAdded (especially after respawn).
-    local head = character:FindFirstChild("Head") or character:WaitForChild("Head", 8)
-    if not nametagEnabled or player.Character ~= character then return end
-    if not head then
-        head = character:FindFirstChild("HumanoidRootPart")
+    -- Allow slow-loading and respawning characters time to create their body parts.
+    local adornee
+    for _ = 1, 40 do
+        if not nametagEnabled or generation ~= tagGeneration or player.Character ~= character then
+            return
+        end
+        adornee = character:FindFirstChild("Head")
+            or character:FindFirstChild("HumanoidRootPart")
+            or character:FindFirstChild("UpperTorso")
+            or character:FindFirstChild("Torso")
+        if adornee then break end
+        task.wait(0.25)
     end
-    if not head then return end
+    if not adornee or not adornee:IsA("BasePart") then return end
+    if not nametagEnabled or generation ~= tagGeneration or player.Character ~= character then return end
 
     clearTag(player)
 
     local bill = Instance.new("BillboardGui")
-    bill.Name = "CelestialNameTag"
-    bill.Adornee = head
-    bill.Size = UDim2.fromOffset(190, 34)
-    bill.StudsOffset = Vector3.new(0, 2.8, 0)
+    bill.Name = "CELESTIAL_PlayerNameTag"
+    bill.Adornee = adornee
+    bill.Size = UDim2.fromOffset(220, 42)
+    bill.StudsOffset = Vector3.new(0, 3.1, 0)
     bill.AlwaysOnTop = true
     bill.LightInfluence = 0
-    bill.MaxDistance = 1000
+    bill.MaxDistance = 2000
     bill.Enabled = true
-    -- BillboardGuis should live under PlayerGui, not inside the ScreenGui.
-    bill.Parent = playerGui
 
     local label = Instance.new("TextLabel")
     label.Name = "PlayerName"
     label.Size = UDim2.fromScale(1, 1)
     label.BackgroundTransparency = 1
-    label.Text = player.DisplayName .. "  @" .. player.Name
-    label.TextColor3 = Color3.fromRGB(220, 204, 255)
-    label.TextStrokeColor3 = Color3.fromRGB(20, 15, 32)
-    label.TextStrokeTransparency = 0.15
+    label.Text = player.DisplayName .. "\\n@" .. player.Name
+    label.TextColor3 = Color3.fromRGB(235, 222, 255)
+    label.TextStrokeColor3 = Color3.fromRGB(15, 12, 24)
+    label.TextStrokeTransparency = 0
     label.Font = Enum.Font.GothamBold
     label.TextSize = 13
-    label.TextScaled = false
+    label.TextWrapped = true
     label.Parent = bill
 
+    -- Parent to the local PlayerGui so the tag renders on this client only.
+    bill.Parent = playerGui
     nameTags[player] = bill
+
+    player:GetPropertyChangedSignal("DisplayName"):Connect(function()
+        if nameTags[player] == bill and label.Parent then
+            label.Text = player.DisplayName .. "\\n@" .. player.Name
+        end
+    end)
 end
 
 local function refreshTags()
+    tagGeneration = tagGeneration + 1
+    local generation = tagGeneration
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
-            task.spawn(addTag, player)
+            task.spawn(addTag, player, generation)
         end
     end
 end
@@ -353,9 +369,10 @@ local function watchPlayer(player)
     player.CharacterAdded:Connect(function()
         clearTag(player)
         if nametagEnabled then
+            local generation = tagGeneration
             task.spawn(function()
-                task.wait(0.25)
-                addTag(player)
+                task.wait(0.2)
+                addTag(player, generation)
             end)
         end
     end)
@@ -363,7 +380,7 @@ local function watchPlayer(player)
         clearTag(player)
     end)
     if nametagEnabled and player.Character then
-        task.spawn(addTag, player)
+        task.spawn(addTag, player, tagGeneration)
     end
 end
 
@@ -376,6 +393,7 @@ Players.PlayerRemoving:Connect(clearTag)
 section(visualPage, "PLAYER OVERLAYS")
 toggleRow(visualPage, "NameTags", "Display player names above characters", false, function(value)
     nametagEnabled = value
+    tagGeneration = tagGeneration + 1
     if value then
         refreshTags()
     else
