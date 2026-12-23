@@ -321,12 +321,19 @@ local function refreshTags()
     for _, player in ipairs(Players:GetPlayers()) do addTag(player) end
 end
 
-Players.PlayerAdded:Connect(function(player)
+local function watchPlayer(player)
+    if player == LocalPlayer then return end
     player.CharacterAdded:Connect(function()
         task.wait(1)
-        addTag(player)
+        if nametagEnabled then addTag(player) end
     end)
-end)
+    if nametagEnabled and player.Character then
+        task.defer(function() addTag(player) end)
+    end
+end
+
+for _, player in ipairs(Players:GetPlayers()) do watchPlayer(player) end
+Players.PlayerAdded:Connect(watchPlayer)
 Players.PlayerRemoving:Connect(clearTag)
 
 section(visualPage, "PLAYER OVERLAYS")
@@ -381,6 +388,7 @@ local compact = false
 toggleRow(settingsPage, "Compact mode", "Use a smaller menu layout", false, function(value)
     compact = value
     main.Size = value and UDim2.fromOffset(500, 340) or UDim2.fromOffset(590, 390)
+    sidebar.Size = value and UDim2.fromOffset(142, 259) or UDim2.fromOffset(142, 309)
     main.Position = UDim2.new(0.5, -(value and 250 or 295), 0.5, -(value and 170 or 195))
 end)
 
