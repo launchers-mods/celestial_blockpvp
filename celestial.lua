@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 local LocalPlayer = Players.LocalPlayer
 
 if not LocalPlayer then return end
@@ -379,6 +380,130 @@ toggleRow(visualPage, "NameTags", "Display player names above characters", false
         refreshTags()
     else
         for player in pairs(nameTags) do clearTag(player) end
+    end
+end)
+
+-- Training tools work only with NPC models explicitly tagged by the game developer.
+-- Add the CollectionService tag "CelestialTrainingTarget" to your own training dummies.
+local aimTrainerEnabled = false
+local triggerTrainerEnabled = false
+local currentTrainingTarget = nil
+local targetEnteredAt = nil
+local manualConfirmations = 0
+
+local trainingDot = Instance.new("Frame")
+trainingDot.Name = "TrainingTargetDot"
+trainingDot.Size = UDim2.fromOffset(14, 14)
+trainingDot.AnchorPoint = Vector2.new(0.5, 0.5)
+trainingDot.BackgroundColor3 = Color3.fromRGB(255, 215, 110)
+trainingDot.BorderSizePixel = 0
+trainingDot.Visible = false
+trainingDot.ZIndex = 20
+trainingDot.Parent = gui
+corner(trainingDot, 10)
+stroke(trainingDot, Color3.fromRGB(255, 255, 255), 1, 0)
+
+local trainingStatus = Instance.new("TextLabel")
+trainingStatus.Name = "TrainingStatus"
+trainingStatus.AnchorPoint = Vector2.new(0.5, 0)
+trainingStatus.Position = UDim2.new(0.5, 0, 0, 26)
+trainingStatus.Size = UDim2.fromOffset(300, 24)
+trainingStatus.BackgroundColor3 = dark
+trainingStatus.BackgroundTransparency = 0.12
+trainingStatus.TextColor3 = Color3.fromRGB(242, 235, 255)
+trainingStatus.Font = Enum.Font.GothamSemibold
+trainingStatus.TextSize = 11
+trainingStatus.Visible = false
+trainingStatus.ZIndex = 20
+trainingStatus.Parent = gui
+corner(trainingStatus, 7)
+stroke(trainingStatus, purple, 1, 0.3)
+
+local function getTrainingPart(instance)
+    local model = instance:IsA("Model") and instance or instance:FindFirstAncestorOfClass("Model")
+    if not model or Players:GetPlayerFromCharacter(model) then return nil end
+    local part = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
+    if not part then
+        part = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+    end
+    if not part then return nil end
+    return model, part
+end
+
+local function findTrainingTarget()
+    local camera = workspace.CurrentCamera
+    if not camera then return nil end
+    local center = camera.ViewportSize / 2
+    local bestModel, bestPart, bestDistance = nil, nil, 110
+    for _, tagged in ipairs(CollectionService:GetTagged("CelestialTrainingTarget")) do
+        local model, part = getTrainingPart(tagged)
+        if model and part and part:IsDescendantOf(workspace) then
+            local screenPoint, onScreen = camera:WorldToViewportPoint(part.Position)
+            if onScreen and screenPoint.Z > 0 then
+                local distance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+                if distance < bestDistance then
+                    bestModel, bestPart, bestDistance = model, part, distance
+                end
+            end
+        end
+    end
+    return bestModel, bestPart, bestDistance
+end
+
+local function setTrainingStatus(text, visible)
+    trainingStatus.Text = text
+    trainingStatus.Visible = visible
+end
+
+toggleRow(visualPage, "Aim Trainer", "Target marker for tagged practice dummies only", false, function(value)
+    aimTrainerEnabled = value
+    if not value then trainingDot.Visible = false end
+end)
+
+toggleRow(visualPage, "Trigger Trainer", "Manual click timing on tagged practice dummies", false, function(value)
+    triggerTrainerEnabled = value
+    if not value then
+        targetEnteredAt = nil
+        setTrainingStatus("", false)
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed or not triggerTrainerEnabled then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and currentTrainingTarget then
+        manualConfirmations = manualConfirmations + 1
+        local elapsed = targetEnteredAt and (os.clock() - targetEnteredAt) or 0
+        setTrainingStatus(string.format("MANUAL CONFIRMS: %d  •  REACTION: %.0f ms", manualConfirmations, elapsed * 1000), true)
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if not aimTrainerEnabled and not triggerTrainerEnabled then
+        currentTrainingTarget = nil
+        trainingDot.Visible = false
+        if not triggerTrainerEnabled then setTrainingStatus("", false) end
+        return
+    end
+
+    local model, part, distance = findTrainingTarget()
+    local changed = model ~= currentTrainingTarget
+    currentTrainingTarget = model
+
+    if model and part then
+        local camera = workspace.CurrentCamera
+        local point, visible = camera:WorldToViewportPoint(part.Position)
+        trainingDot.Visible = aimTrainerEnabled and visible and point.Z > 0
+        if trainingDot.Visible then
+            trainingDot.Position = UDim2.fromOffset(point.X, point.Y)
+        end
+        if triggerTrainerEnabled then
+            if changed then targetEnteredAt = os.clock() end
+            setTrainingStatus("TARGET: " .. model.Name .. "  •  CLICK MANUALLY", true)
+        end
+    else
+        trainingDot.Visible = false
+        targetEnteredAt = nil
+        if triggerTrainerEnabled then setTrainingStatus("AIM AT A TAGGED PRACTICE DUMMY", true) end
     end
 end)
 
