@@ -327,7 +327,7 @@ local function addTag(player, generation)
     bill.StudsOffset = Vector3.new(0, 3.1, 0)
     bill.AlwaysOnTop = true
     bill.LightInfluence = 0
-    bill.MaxDistance = 2000
+    bill.MaxDistance = 0 -- no BillboardGui distance cutoff; Roblox streaming can still limit distant characters
     bill.Enabled = true
 
     local label = Instance.new("TextLabel")
